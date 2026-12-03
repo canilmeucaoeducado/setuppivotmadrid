@@ -6,7 +6,7 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '2'
+VERSAO = '3'
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
 MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
@@ -75,20 +75,23 @@ def pf(s):
     return 'sem perdas na amostra' if s['pf'] is None else rz(s['pf'])
 def esc(x): return html.escape(str(x))
 
-def tabela(head, rows):
+def tabela(head, rows, classe=''):
     h = ''.join('<th>%s</th>' % esc(c) for c in head)
     b = ''.join('<tr>' + ''.join('<td>%s</td>' % esc(c) for c in r) + '</tr>' for r in rows)
-    return '<div class="scroll"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (h, b)
+    return '<div class="scroll %s"><table><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (classe, h, b)
 
 def barras(titulo, itens):
+    return barras_svg(titulo, itens, False) + barras_svg(titulo, itens, True)
+
+def barras_svg(titulo, itens, cel):
     # itens: (rotulo, valor, n)
-    W, H, top, bot, left = max(640, 90 * len(itens)), 340, 52, 40, 10
+    W, H, top, bot, left = (360 if cel else max(640, 90 * len(itens))), (300 if cel else 340), 52, 40, (4 if cel else 10)
     hi = max([v for _, v, _ in itens] + [0]); lo = min([v for _, v, _ in itens] + [0])
     if lo < 0: bot = 58
     esc_y = (H - top - bot) / ((hi - lo) or 1)
     y0 = top + hi * esc_y
     slot = (W - 2 * left) / len(itens); bw = min(48, slot * .6)
-    out = ['<div class="scroll"><svg viewBox="0 0 %d %d" style="min-width:560px" role="img" aria-label="%s">' % (W, H, esc(titulo))]
+    out = ['<div class="%s"><svg viewBox="0 0 %d %d" role="img" aria-label="%s">' % ('estreita' if cel else 'larga', W, H, esc(titulo))]
     for i, (rot, v, n) in enumerate(itens):
         cx = left + slot * (i + .5); x = cx - bw / 2; h = abs(v) * esc_y; r = min(4, h)
         if v >= 0:
@@ -108,6 +111,10 @@ def barras(titulo, itens):
     return ''.join(out)
 
 def curva(ops):
+    leg = '<p class="leg">' + ''.join('<span><i class="%s"></i>%s</span>' % x for x in (('s1', 'Combinado'), ('s2', 'Pivot'), ('s3', 'Virada'))) + '</p>'
+    return leg + curva_svg(ops, False) + curva_svg(ops, True)
+
+def curva_svg(ops, cel):
     series = [('Combinado', 's1', None), ('Pivot', 's2', 'Pivot'), ('Virada', 's3', 'Virada')]
     pts = {}
     for nome, _, f in series:
@@ -117,11 +124,10 @@ def curva(ops):
             l.append(s)
         pts[nome] = l
     todos = [v for l in pts.values() for v in l]; hi, lo = max(todos), min(todos + [0])
-    W, H, L, R, T, B = 760, 320, 56, 96, 12, 28
+    W, H, L, R, T, B = (360, 300, 46, 50, 12, 28) if cel else (760, 320, 56, 96, 12, 28)
     X = lambda i: L + (W - L - R) * i / max(1, len(ops))
     Y = lambda v: T + (H - T - B) * (hi - v) / ((hi - lo) or 1)
-    out = ['<p class="leg">' + ''.join('<span><i class="%s"></i>%s</span>' % (c, n) for n, c, _ in series) + '</p>',
-           '<div class="scroll"><svg viewBox="0 0 %d %d" style="min-width:560px" role="img" aria-label="Curva acumulada líquida">' % (W, H)]
+    out = ['<div class="%s"><svg viewBox="0 0 %d %d" role="img" aria-label="Curva acumulada líquida">' % ('estreita' if cel else 'larga', W, H)]
     passo = max(1, 10 ** (len(str(int(hi - lo) or 1)) - 1))
     if (hi - lo) / passo < 3: passo /= 2
     t = (lo // passo) * passo
@@ -147,7 +153,8 @@ def lideres(d, chave, rot=lambda k: k, minimo=1):
 def tab_hora(porh, com_liq_label='Líquido'):
     head = ['Faixa', 'Operações', 'Ganhos', 'Perdas', 'Acerto', 'Mediana ganhos', 'Mediana perdas', 'G:P', 'Profit Factor', 'Drawdown máx.', 'Líquido']
     rows = [['%dh' % h, s['n'], s['g'], s['p'], pct(s['tx']), num(s['mg']), num(s['mp']), rz(s['gp']), pf(s), num(s['dd']), num(s['liq']) if s['n'] else '–'] for h, s in porh.items()]
-    return tabela(head, rows)
+    deitada = [[nome] + [r[i] for r in rows] for i, nome in enumerate(head) if i]
+    return tabela(head, rows, 'larga') + tabela(['Indicador'] + [r[0] for r in rows], deitada, 'estreita')
 
 def leitura_hora(porh):
     f = lambda h: '%dh' % h
@@ -225,7 +232,7 @@ def montar(linhas, agora, marca):
     S.append('<ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
 
     linhas_dd = [('Pivot', st['Pivot']), ('Virada', st['Virada']), ('Combinado', c)] + [('Combinado isolado %dh' % h, s) for h, s in horas['Combinado'].items()]
-    S.append('<h2>6. Drawdown máximo</h2>' + tabela(['Curva', 'Drawdown (pontos)', 'Pico', 'Fundo'], [[n, num(s['dd']), s['pico'] or '–', s['fundo'] or '–'] for n, s in linhas_dd]))
+    S.append('<h2>6. Drawdown máximo</h2>' + tabela(['Curva', 'Drawdown (pontos)', 'Pico', 'Fundo'], [[n, num(s['dd']), s['pico'] or '–', s['fundo'] or '–'] for n, s in linhas_dd], 'datas'))
     S.append('<p>O drawdown de um horário isolado pode ser maior que o combinado, porque os ganhos dos outros horários não entram naquela curva e não amortecem a queda.</p><h3>Curva acumulada líquida, operação a operação</h3>' + curva(ops))
 
     par = [(p, v) for _, _, p, v in linhas if p is not None and v is not None]
@@ -280,6 +287,15 @@ svg text{font-size:12px;text-anchor:middle;fill:var(--tx)}svg text.n,svg text.r{
 .l{fill:none;stroke-width:2}.l.s1{stroke:var(--pos)}.l.s2{stroke:var(--s2)}.l.s3{stroke:var(--s3)}.hit{fill:transparent}.hit:hover{fill:var(--t2);fill-opacity:.25}
 .leg span{margin-right:16px}.leg i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}i.s1{background:var(--pos)}i.s2{background:var(--s2)}i.s3{background:var(--s3)}
 .aviso{border-left:3px solid var(--s2);padding-left:10px;color:var(--t2)}
+html{-webkit-text-size-adjust:100%%;text-size-adjust:100%%}.estreita{display:none}
+@media(max-width:640px){
+.larga{display:none}.estreita{display:block}
+main{padding:16px 12px 40px}h1{font-size:23px;line-height:1.25}h2{font-size:18px;margin:32px 0 10px}.sub{font-size:13px}
+.cards{grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.card{padding:10px}.card:first-child{grid-column:1/-1}.card strong{font-size:22px}.card small{font-size:12px;line-height:1.35}
+table{font-size:12.5px}th,td{padding:8px 5px}th:first-child,td:first-child{white-space:normal;position:sticky;left:0;background:var(--sf)}
+.datas th,.datas td{font-size:11.5px;padding:7px 4px}
+svg text{font-size:11px}ul{padding-left:18px}li{margin-bottom:5px}.leg{font-size:13px}
+}
 </style></head><body><main>
 <h1>Setup Pivot Madrid 2026</h1>
 <p class="sub">WINFUT · setups Pivot e Virada · operações de %s a %s · pontos por contrato<br>Relatório gerado em %s (horário de Brasília)</p>
