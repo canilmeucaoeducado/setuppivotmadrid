@@ -6,7 +6,7 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '1'
+VERSAO = '2'
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
 MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
@@ -212,7 +212,9 @@ def montar(linhas, agora, marca):
     ordm = sorted(meses, key=lambda m: -m[1]['Combinado']['liq'])
     d = lambda m: '<b>%s</b> (%s pontos, N=%d)' % (m[0], num(m[1]['Combinado']['liq']), m[1]['Combinado']['n'])
     li = ['Melhor mês: ' + d(ordm[0])]
-    if len(ordm) > 1: li += ['Segundo melhor: ' + d(ordm[1]), 'Pior mês: ' + d(ordm[-1])]
+    inteiros_ord = [m for m in ordm if not m[0].endswith('*')] or ordm
+    pior = inteiros_ord[-1]
+    if len(ordm) > 1: li += ['Segundo melhor: ' + d(ordm[1]), 'Pior mês completo: ' + d(pior)]
     negs = [d(m) for m in meses if m[1]['Combinado']['liq'] < 0]
     li.append('Meses negativos: ' + (', '.join(negs) if negs else 'nenhum'))
     inteiros = [m for m in meses if not m[0].endswith('*')]
@@ -254,7 +256,7 @@ def montar(linhas, agora, marca):
         q, m = lideres(horas['Combinado'], chave, lambda h: '%dh' % h)
         n_ = ', '.join('N=%d' % s['n'] for h, s in horas['Combinado'].items() if s[chave] == m)
         li.append('%s: <b>%s</b> (%s; %s)' % (nome, q, fmt(m), n_))
-    li.append('Meses: %d de %d positivos; melhor %s, pior %s' % (sum(m[1]['Combinado']['liq'] > 0 for m in meses), len(meses), ordm[0][0], ordm[-1][0]))
+    li.append('Meses: %d de %d positivos; melhor %s, pior mês completo %s' % (sum(m[1]['Combinado']['liq'] > 0 for m in meses), len(meses), ordm[0][0], pior[0]))
     if par: li.append('Pares: %d de %d positivos, líquido de %s pontos' % (pos, len(par), num(liq)))
     S.append('<h2>8. Conclusões gerais</h2><ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
     S.append('<p class="aviso">Limitações: grupos com menos de 30 operações são pequenos e podem mudar muito com poucos resultados novos. Este relatório descreve o passado e não justifica mudar a estratégia ou aumentar contratos. É preciso acumular mais operações, principalmente na Virada e nos horários com poucos casos.</p><p>Próximo estudo sugerido: estabilidade em blocos consecutivos de 20 operações.</p>')
