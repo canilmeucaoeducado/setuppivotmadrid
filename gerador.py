@@ -6,38 +6,41 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '3'
+VERSAO = '4'
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
 MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
 
 def ler_linhas(values):
     head = [str(h).strip().lower() for h in values[0]]
-    idx = {k: head.index(k) for k in ('data', 'hora', 'pivot', 'virada')}
+    idx = {'data': head.index('data'), 'hp': head.index('hora pivot'), 'pivot': head.index('pivot'), 'hv': head.index('hora virada'), 'virada': head.index('virada')}
     linhas, erros = [], []
+    na = lambda x: '' if x in ('NA', 'na', None) else x
     for n, r in enumerate(values[1:], 2):
-        g = lambda k: r[idx[k]] if idx[k] < len(r) else ''
-        d, h, p, v = g('data'), g('hora'), g('pivot'), g('virada')
+        g = lambda k: na(r[idx[k]]) if idx[k] < len(r) else ''
+        d, hp, hv, p, v = g('data'), g('hp'), g('hv'), g('pivot'), g('virada')
         if p == '' and v == '':
             continue
-        ok = all(isinstance(x, (int, float)) for x in (d, h)) and all(x == '' or isinstance(x, (int, float)) for x in (p, v))
+        isn = lambda x: isinstance(x, (int, float))
+        ok = isn(d) and (p == '' or (isn(p) and isn(hp))) and (v == '' or (isn(v) and isn(hv)))
         if not ok:
-            erros.append('linha %d: %r' % (n, [d, h, p, v])); continue
-        mins = round((h % 1) * 1440)
-        if mins // 60 not in HORAS:
+            erros.append('linha %d: %r' % (n, [d, hp, p, hv, v])); continue
+        mp = None if p == '' else round((hp % 1) * 1440)
+        mv = None if v == '' else round((hv % 1) * 1440)
+        if any(m is not None and m // 60 not in HORAS for m in (mp, mv)):
             erros.append('linha %d: horario fora de 9h-12h' % n); continue
-        linhas.append((date(1899, 12, 30) + timedelta(days=int(d)), mins, None if p == '' else p, None if v == '' else v))
+        linhas.append((date(1899, 12, 30) + timedelta(days=int(d)), mp, None if p == '' else p, None if v == '' else v, mv))
     if erros:
         raise ValueError('Dados com problema na planilha, relatorio nao publicado: ' + '; '.join(erros))
     if not linhas:
         raise ValueError('Planilha sem operacoes')
-    return sorted(linhas, key=lambda x: (x[0], x[1]))
+    return sorted(linhas, key=lambda x: (x[0], min(m for m in (x[1], x[4]) if m is not None)))
 
 def operacoes(linhas):
     ops = []
-    for d, m, p, v in linhas:
-        if p is not None: ops.append(dict(d=d, m=m, s='Pivot', b=p))
-        if v is not None: ops.append(dict(d=d, m=m, s='Virada', b=v))
+    for d, mp, p, v, mv in linhas:
+        if p is not None: ops.append(dict(d=d, m=mp, s='Pivot', b=p))
+        if v is not None: ops.append(dict(d=d, m=mv, s='Virada', b=v))
     return ops
 
 def quando(o):
@@ -235,7 +238,7 @@ def montar(linhas, agora, marca):
     S.append('<h2>6. Drawdown máximo</h2>' + tabela(['Curva', 'Drawdown (pontos)', 'Pico', 'Fundo'], [[n, num(s['dd']), s['pico'] or '–', s['fundo'] or '–'] for n, s in linhas_dd], 'datas'))
     S.append('<p>O drawdown de um horário isolado pode ser maior que o combinado, porque os ganhos dos outros horários não entram naquela curva e não amortecem a queda.</p><h3>Curva acumulada líquida, operação a operação</h3>' + curva(ops))
 
-    par = [(p, v) for _, _, p, v in linhas if p is not None and v is not None]
+    par = [(p, v) for _, _, p, v, _ in linhas if p is not None and v is not None]
     S.append('<h2>7. Análise dos pares Pivot + Virada</h2>')
     if par:
         n = len(par); tot = [p + v for p, v in par]; pos = sum(t - 2 * CUSTO > 0 for t in tot); neg = sum(t - 2 * CUSTO < 0 for t in tot)
