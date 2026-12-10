@@ -6,7 +6,8 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '5'
+VERSAO = '6'
+SETUPS = ['Todos', 'Pivot', 'Virada']
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
 MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
@@ -113,12 +114,15 @@ def barras_svg(titulo, itens, cel):
     out.append('<line x1="0" x2="%d" y1="%.1f" y2="%.1f" class="base"/></svg></div>' % (W, y0, y0))
     return ''.join(out)
 
-def curva(ops):
-    leg = '<p class="leg">' + ''.join('<span><i class="%s"></i>%s</span>' % x for x in (('s1', 'Combinado'), ('s2', 'Pivot'), ('s3', 'Virada'))) + '</p>'
-    return leg + curva_svg(ops, False) + curva_svg(ops, True)
+COR = {'Combinado': 's1', 'Pivot': 's2', 'Virada': 's3'}
 
-def curva_svg(ops, cel):
-    series = [('Combinado', 's1', None), ('Pivot', 's2', 'Pivot'), ('Virada', 's3', 'Virada')]
+def curva(ops, nomes=('Pivot', 'Virada', 'Combinado')):
+    nomes = sorted(nomes, key=lambda k: k != 'Combinado')
+    leg = '<p class="leg">' + ''.join('<span><i class="%s"></i>%s</span>' % (COR[k], k) for k in nomes) + '</p>'
+    return leg + curva_svg(ops, False, nomes) + curva_svg(ops, True, nomes)
+
+def curva_svg(ops, cel, nomes):
+    series = [(k, COR[k], None if k == 'Combinado' else k) for k in nomes]
     pts = {}
     for nome, _, f in series:
         s = 0; l = [0]
@@ -141,7 +145,7 @@ def curva_svg(ops, cel):
         out.append('<polyline class="l %s" points="%s"/>' % (c, ' '.join('%.1f,%.1f' % (X(i), Y(v)) for i, v in enumerate(pts[nome]))))
         out.append('<text x="%.1f" y="%.1f" class="fim">%s</text>' % (W - R + 6, Y(pts[nome][-1]) + 4, num(pts[nome][-1])))
     for i, o in enumerate(ops, 1):
-        dica = '%s\nCombinado: %s\nPivot: %s\nVirada: %s' % (quando(o), num(pts['Combinado'][i]), num(pts['Pivot'][i]), num(pts['Virada'][i]))
+        dica = quando(o) + ''.join('\n%s: %s' % (k, num(pts[k][i])) for k in nomes)
         out.append('<rect class="hit" x="%.1f" y="%d" width="%.2f" height="%d"><title>%s</title></rect>' % (X(i - .5), T, (W - L - R) / len(ops), H - T - B, esc(dica)))
     out.append('<text x="%d" y="%d" class="r" style="text-anchor:start">%s</text><text x="%d" y="%d" class="r" style="text-anchor:end">%s</text>' % (L, H - 6, ops[0]['d'].strftime('%d/%m/%Y'), W - R, H - 6, ops[-1]['d'].strftime('%d/%m/%Y')))
     out.append('</svg></div>')
@@ -186,10 +190,21 @@ def combos():
     from itertools import combinations
     return [list(c) for k in range(len(HORAS), 0, -1) for c in combinations(HORAS, k)]
 
-def corpo(linhas, hs):
+def so_setup(linhas, sel):
+    if sel == 'Todos': return linhas
+    out = []
+    for d, mp, p, v, mv in linhas:
+        if sel == 'Pivot': v, mv = None, None
+        else: p, mp = None, None
+        if p is not None or v is not None: out.append((d, mp, p, v, mv))
+    return out
+
+def corpo(linhas, hs, sel='Todos'):
     HORAS = hs
     ops = operacoes(linhas)
-    setups = {k: [o for o in ops if k == 'Combinado' or o['s'] == k] for k in ('Pivot', 'Virada', 'Combinado')}
+    nomes = ('Pivot', 'Virada', 'Combinado') if sel == 'Todos' else (sel,)
+    T = nomes[-1]
+    setups = {k: [o for o in ops if k == 'Combinado' or o['s'] == k] for k in nomes}
     st = {k: stats(v) for k, v in setups.items()}
     horas = {k: {h: stats([o for o in v if o['m'] // 60 == h]) for h in HORAS} for k, v in setups.items()}
     chaves = sorted({(o['d'].year, o['d'].month) for o in ops})
@@ -204,57 +219,61 @@ def corpo(linhas, hs):
         rot = '%s/%02d' % (MESES[k[1] - 1], k[0] % 100)
         if (parcial and k == chaves[-1]) or (k == chaves[0] and ini.day > 7): rot += '*'
         meses.append((rot, liq))
-    # conferencia dos totais
     for s in setups:
         assert sum(x['n'] for x in horas[s].values()) == st[s]['n']
         assert abs(sum(x['liq'] for x in horas[s].values()) - st[s]['liq']) < 1e-6
         assert abs(sum(m[1][s]['liq'] for m in meses) - st[s]['liq']) < 1e-6
-    assert st['Pivot']['n'] + st['Virada']['n'] == st['Combinado']['n']
+    if sel == 'Todos': assert st['Pivot']['n'] + st['Virada']['n'] == st['Combinado']['n']
+    else: assert st[sel]['n'] == len(ops)
+    sec = [0]
+    def h2(t):
+        sec[0] += 1; return '<h2>%d. %s</h2>' % (sec[0], t)
 
     S = []
-    c = st['Combinado']
-    cards = [('Resultado líquido combinado', num(c['liq']), 'pontos por contrato'), ('Operações', num(c['n']), '%d Pivot · %d Virada' % (st['Pivot']['n'], st['Virada']['n'])),
+    c = st[T]
+    cards = [('Resultado líquido combinado' if sel == 'Todos' else 'Resultado líquido ' + sel, num(c['liq']), 'pontos por contrato'), ('Operações', num(c['n']), '%d Pivot · %d Virada' % (st['Pivot']['n'], st['Virada']['n']) if sel == 'Todos' else 'só ' + sel),
              ('Taxa de acerto', pct(c['tx']), '%d ganhos · %d perdas' % (c['g'], c['p'])), ('Profit Factor', pf(c), 'sobre pontos brutos'), ('Drawdown máximo', num(c['dd']), 'pontos líquidos')]
     S.append('<div class="cards">%s</div>' % ''.join('<div class="card"><small>%s</small><strong>%s</strong><small>%s</small></div>' % x for x in cards))
 
     ind = [('Operações', 'n', num), ('Vencedoras', 'g', num), ('Perdedoras', 'p', num), ('Taxa de acerto', 'tx', pct), ('Pontos brutos', 'bruto', num), ('Custos', 'custo', num), ('Resultado líquido', 'liq', num), ('Mediana dos ganhos', 'mg', num), ('Mediana das perdas (absoluta)', 'mp', num), ('Relação G:P', 'gp', rz), ('Profit Factor', None, None), ('Drawdown máximo', 'dd', num)]
-    S.append('<h2>1. Resultado geral</h2>' + tabela(['Indicador', 'Pivot', 'Virada', 'Combinado'], [[n] + [pf(st[s]) if k is None else f(st[s][k]) for s in setups] for n, k, f in ind]))
+    S.append(h2('Resultado geral') + tabela(['Indicador'] + list(nomes), [[n] + [pf(st[s]) if k is None else f(st[s][k]) for s in setups] for n, k, f in ind]))
 
-    S.append('<h2>2. Análise por horário: Pivot + Virada</h2>' + tab_hora(horas['Combinado']) + '<h3>Resultado líquido por horário (pontos)</h3>' + barras('Líquido por horário', [('%dh' % h, s['liq'], s['n']) for h, s in horas['Combinado'].items()]) + leitura_hora(horas['Combinado']))
-    for i, s in ((3, 'Pivot'), (4, 'Virada')):
-        S.append('<h2>%d. %s: análise por horário</h2>' % (i, s) + tab_hora(horas[s]) + leitura_hora(horas[s]))
+    S.append(h2('Análise por horário: ' + ('Pivot + Virada' if sel == 'Todos' else sel)) + tab_hora(horas[T]) + '<h3>Resultado líquido por horário (pontos)</h3>' + barras('Líquido por horário', [('%dh' % h, s['liq'], s['n']) for h, s in horas[T].items()]) + leitura_hora(horas[T]))
+    for s in (('Pivot', 'Virada') if sel == 'Todos' else ()):
+        S.append(h2('%s: análise por horário' % s) + tab_hora(horas[s]) + leitura_hora(horas[s]))
         q1, m1 = lideres(horas[s], 'pf', lambda h: '%dh' % h); q2, m2 = lideres(horas[s], 'liq', lambda h: '%dh' % h)
         S.append('<p>Melhor eficiência (maior Profit Factor calculável): <b>%s</b> (%s). Mais pontos: <b>%s</b> (%s).</p>' % (q1, rz(m1), q2, num(m2)))
         if st[s]['n'] < 60: S.append('<p class="aviso">%s tem só %d operações no total. A divisão por horário gera grupos muito pequenos.</p>' % (s, st[s]['n']))
 
-    S.append('<h2>5. Resultado mensal líquido</h2>' + tabela(['Mês', 'Pivot', 'Virada', 'Combinado', 'N'], [[r, num(m['Pivot']['liq']) if m['Pivot']['n'] else '–', num(m['Virada']['liq']) if m['Virada']['n'] else '–', num(m['Combinado']['liq']), m['Combinado']['n']] for r, m in meses] + [['Total', num(st['Pivot']['liq']), num(st['Virada']['liq']), num(c['liq']), c['n']]]))
-    S.append('<h3>Resultado líquido mensal combinado (pontos por contrato)</h3>' + barras('Líquido mensal combinado', [(r, m['Combinado']['liq'], m['Combinado']['n']) for r, m in meses]))
+    S.append(h2('Resultado mensal líquido') + tabela(['Mês'] + list(nomes) + ['N'], [[r] + [num(m[k]['liq']) if m[k]['n'] else '–' for k in nomes] + [m[T]['n']] for r, m in meses] + [['Total'] + [num(st[k]['liq']) for k in nomes] + [c['n']]]))
+    S.append('<h3>Resultado líquido mensal %s (pontos por contrato)</h3>' % ('combinado' if sel == 'Todos' else 'do ' + sel) + barras('Líquido mensal', [(r, m[T]['liq'], m[T]['n']) for r, m in meses]))
     notas = []
     if ini.day > 7: notas.append('o primeiro mês é parcial (base começa em %s)' % ini.strftime('%d/%m/%Y'))
     if parcial: notas.append('o mês corrente é parcial (base vai até %s)' % fim.strftime('%d/%m/%Y'))
     if notas: S.append('<p class="aviso">* Mês parcial: %s.</p>' % '; '.join(notas))
-    ordm = sorted(meses, key=lambda m: -m[1]['Combinado']['liq'])
-    d = lambda m: '<b>%s</b> (%s pontos, N=%d)' % (m[0], num(m[1]['Combinado']['liq']), m[1]['Combinado']['n'])
+    ordm = sorted(meses, key=lambda m: -m[1][T]['liq'])
+    d = lambda m: '<b>%s</b> (%s pontos, N=%d)' % (m[0], num(m[1][T]['liq']), m[1][T]['n'])
     li = ['Melhor mês: ' + d(ordm[0])]
     inteiros_ord = [m for m in ordm if not m[0].endswith('*')] or ordm
     pior = inteiros_ord[-1]
     if len(ordm) > 1: li += ['Segundo melhor: ' + d(ordm[1]), 'Pior mês completo: ' + d(pior)]
-    negs = [d(m) for m in meses if m[1]['Combinado']['liq'] < 0]
+    negs = [d(m) for m in meses if m[1][T]['liq'] < 0]
     li.append('Meses negativos: ' + (', '.join(negs) if negs else 'nenhum'))
     inteiros = [m for m in meses if not m[0].endswith('*')]
-    pares_m = [(a, b) for j, a in enumerate(inteiros) for b in inteiros[j + 1:] if abs(a[1]['Combinado']['n'] - b[1]['Combinado']['n']) <= 2]
+    pares_m = [(a, b) for j, a in enumerate(inteiros) for b in inteiros[j + 1:] if abs(a[1][T]['n'] - b[1][T]['n']) <= 2]
     if pares_m:
-        a, b = max(pares_m, key=lambda p: abs(p[0][1]['Combinado']['liq'] - p[1][1]['Combinado']['liq']))
+        a, b = max(pares_m, key=lambda p: abs(p[0][1][T]['liq'] - p[1][1][T]['liq']))
         li.append('Quantidade parecida de operações, resultados diferentes: %s contra %s' % (d(a), d(b)))
     S.append('<ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
 
-    linhas_dd = [('Pivot', st['Pivot']), ('Virada', st['Virada']), ('Combinado', c)] + [('Combinado isolado %dh' % h, s) for h, s in horas['Combinado'].items()]
-    S.append('<h2>6. Drawdown máximo</h2>' + tabela(['Curva', 'Drawdown (pontos)', 'Pico', 'Fundo'], [[n, num(s['dd']), s['pico'] or '–', s['fundo'] or '–'] for n, s in linhas_dd], 'datas'))
-    S.append('<p>O drawdown de um horário isolado pode ser maior que o combinado, porque os ganhos dos outros horários não entram naquela curva e não amortecem a queda.</p><h3>Curva acumulada líquida, operação a operação</h3>' + curva(ops))
+    linhas_dd = [(k, st[k]) for k in nomes] + [('%s isolado %dh' % (T, h), s) for h, s in horas[T].items()]
+    S.append(h2('Drawdown máximo') + tabela(['Curva', 'Drawdown (pontos)', 'Pico', 'Fundo'], [[n, num(s['dd']), s['pico'] or '–', s['fundo'] or '–'] for n, s in linhas_dd], 'datas'))
+    S.append('<p>O drawdown de um horário isolado pode ser maior que o da curva completa, porque os ganhos dos outros horários não entram naquela curva e não amortecem a queda.</p><h3>Curva acumulada líquida, operação a operação</h3>' + curva(ops, nomes))
 
     par = [(p, v) for _, _, p, v, _ in linhas if p is not None and v is not None]
-    S.append('<h2>7. Análise dos pares Pivot + Virada</h2>')
-    if par:
+    if sel == 'Todos': S.append(h2('Análise dos pares Pivot + Virada'))
+    if sel != 'Todos': pass
+    elif par:
         n = len(par); tot = [p + v for p, v in par]; pos = sum(t - 2 * CUSTO > 0 for t in tot); neg = sum(t - 2 * CUSTO < 0 for t in tot)
         bruto = sum(tot); liq = bruto - 2 * CUSTO * n
         lp = sum(p for p, _ in par) - CUSTO * n; lv = sum(v for _, v in par) - CUSTO * n
@@ -272,21 +291,22 @@ def corpo(linhas, hs):
     else:
         S.append('<p>Não há linhas com os dois setups.</p>')
 
-    dois = {k: st[k] for k in ('Pivot', 'Virada')}
     li = []
-    for nome, chave, fmt in [('Maior resultado líquido', 'liq', num), ('Melhor taxa de acerto', 'tx', pct), ('Melhor relação G:P', 'gp', rz), ('Melhor Profit Factor', 'pf', rz)]:
-        q, m = lideres(dois, chave); li.append('%s: <b>%s</b> (%s)' % (nome, q, fmt(m)))
+    if sel == 'Todos':
+        dois = {k: st[k] for k in ('Pivot', 'Virada')}
+        for nome, chave, fmt in [('Maior resultado líquido', 'liq', num), ('Melhor taxa de acerto', 'tx', pct), ('Melhor relação G:P', 'gp', rz), ('Melhor Profit Factor', 'pf', rz)]:
+            q, m = lideres(dois, chave); li.append('%s: <b>%s</b> (%s)' % (nome, q, fmt(m)))
     for nome, chave, fmt in [('Horário mais eficiente (Profit Factor)', 'pf', rz), ('Horário que gera mais pontos', 'liq', num), ('Horário com maior drawdown', 'dd', num)]:
-        q, m = lideres(horas['Combinado'], chave, lambda h: '%dh' % h)
-        n_ = ', '.join('N=%d' % s['n'] for h, s in horas['Combinado'].items() if s[chave] == m)
+        q, m = lideres(horas[T], chave, lambda h: '%dh' % h)
+        n_ = ', '.join('N=%d' % s['n'] for h, s in horas[T].items() if s[chave] == m)
         li.append('%s: <b>%s</b> (%s; %s)' % (nome, q, fmt(m), n_))
-    li.append('Meses: %d de %d positivos; melhor %s, pior mês completo %s' % (sum(m[1]['Combinado']['liq'] > 0 for m in meses), len(meses), ordm[0][0], pior[0]))
-    if par: li.append('Pares: %d de %d positivos, líquido de %s pontos' % (pos, len(par), num(liq)))
-    S.append('<h2>8. Conclusões gerais</h2><ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
+    li.append('Meses: %d de %d positivos; melhor %s, pior mês completo %s' % (sum(m[1][T]['liq'] > 0 for m in meses), len(meses), ordm[0][0], pior[0]))
+    if par and sel == 'Todos': li.append('Pares: %d de %d positivos, líquido de %s pontos' % (pos, len(par), num(liq)))
+    S.append(h2('Conclusões gerais') + '<ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
     S.append('<p class="aviso">Limitações: grupos com menos de 30 operações são pequenos e podem mudar muito com poucos resultados novos. Este relatório descreve o passado e não justifica mudar a estratégia ou aumentar contratos. É preciso acumular mais operações, principalmente na Virada e nos horários com poucos casos.</p><p>Próximo estudo sugerido: estabilidade em blocos consecutivos de 20 operações.</p>')
-    S.append('<h2>Critérios</h2><ul><li>Filtro de horário: cada operação entra pela hora do candle de sinal. Um par Pivot + Virada só aparece quando as horas dos dois estão selecionadas.</li><li>Pontos por contrato. Custo de 2,5 pontos por operação.</li><li>Ganho ou perda, medianas, G:P e Profit Factor usam pontos brutos. Drawdown e resultado líquido já descontam o custo.</li><li>Cada valor preenchido em Pivot ou Virada é uma operação. A Virada usa a data e a hora da própria linha, com o Pivot antes na curva.</li><li>As colunas "Entrou no close?" não são analisadas.</li></ul>')
+    S.append('<h2>Critérios</h2><ul><li>Filtro de setup: Pivot ou Virada mostra só as operações daquele setup; Todos mostra os dois e a curva combinada.</li><li>Filtro de horário: cada operação entra pela hora do candle de sinal. Um par Pivot + Virada só aparece quando as horas dos dois estão selecionadas.</li><li>Pontos por contrato. Custo de 2,5 pontos por operação.</li><li>Ganho ou perda, medianas, G:P e Profit Factor usam pontos brutos. Drawdown e resultado líquido já descontam o custo.</li><li>Cada valor preenchido em Pivot ou Virada é uma operação. A Virada usa a data e a hora da própria linha, com o Pivot antes na curva.</li><li>As colunas "Entrou no close?" não são analisadas.</li></ul>')
 
-    sub = '<p class="sub">WINFUT · setups Pivot e Virada · operações de %s a %s · pontos por contrato<br>Relatório gerado em %s (horário de Brasília)</p>' % (ini.strftime('%d/%m/%Y'), fim.strftime('%d/%m/%Y'), AGORA[0].strftime('%d/%m/%Y %H:%M'))
+    sub = '<p class="sub">WINFUT · %s · operações de %s a %s · pontos por contrato<br>Relatório gerado em %s (horário de Brasília)</p>' % ('setups Pivot e Virada' if sel == 'Todos' else 'só setup ' + sel, ini.strftime('%d/%m/%Y'), fim.strftime('%d/%m/%Y'), AGORA[0].strftime('%d/%m/%Y %H:%M'))
     return sub + ''.join(S), st, horas, meses, par
 
 AGORA = [None]
@@ -294,16 +314,18 @@ AGORA = [None]
 def montar(linhas, agora, marca):
     AGORA[0] = agora
     blocos, base = [], None
-    for hs in combos():
-        chave = '-'.join(map(str, hs))
-        lf = filtrar(linhas, hs)
-        if lf:
-            html_, st, horas, meses, par = corpo(lf, hs)
-        else:
-            html_ = '<p class="aviso">Nenhuma operação com sinal em %s.</p>' % ', '.join('%dh' % h for h in hs)
-        if base is None: base = (st, horas, meses, par)
-        blocos.append('<section data-h="%s"%s>%s</section>' % (chave, '' if hs == HORAS else ' hidden', html_))
-    filtro = '<div id="filtro"><span>Horário do sinal:</span>' + ''.join('<label><input type="checkbox" value="%d" checked>%dh</label>' % (h, h) for h in HORAS) + '<button type="button" id="todos">Todos</button></div>'
+    for sel in SETUPS:
+        for hs in combos():
+            chave = '-'.join(map(str, hs))
+            lf = so_setup(filtrar(linhas, hs), sel)
+            if lf:
+                html_, st, horas, meses, par = corpo(lf, hs, sel)
+            else:
+                html_ = '<p class="aviso">Nenhuma operação %scom sinal em %s.</p>' % ('' if sel == 'Todos' else 'de ' + sel + ' ', ', '.join('%dh' % h for h in hs))
+            if base is None: base = (st, horas, meses, par)
+            blocos.append('<section data-h="%s" data-s="%s"%s>%s</section>' % (chave, sel, '' if hs == HORAS and sel == 'Todos' else ' hidden', html_))
+    filtro = ('<div id="filtro"><div class="linha"><span>Setup:</span>' + ''.join('<label><input type="radio" name="setup" value="%s"%s>%s</label>' % (k, ' checked' if k == 'Todos' else '', k) for k in SETUPS) + '</div>'
+              '<div class="linha"><span>Horário do sinal:</span>' + ''.join('<label><input type="checkbox" value="%d" checked>%dh</label>' % (h, h) for h in HORAS) + '<button type="button" id="todos">Todos</button></div></div>')
     return '''<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Setup Pivot Madrid 2026</title>
@@ -323,7 +345,7 @@ svg text{font-size:12px;text-anchor:middle;fill:var(--tx)}svg text.n,svg text.r{
 .leg span{margin-right:16px}.leg i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}i.s1{background:var(--pos)}i.s2{background:var(--s2)}i.s3{background:var(--s3)}
 .aviso{border-left:3px solid var(--s2);padding-left:10px;color:var(--t2)}
 [hidden]{display:none!important}
-#filtro{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 0;margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#filtro{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 0;margin-top:12px;display:flex;flex-direction:column;gap:8px}#filtro .linha{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #filtro span{color:var(--t2);margin-right:4px}#filtro label,#filtro button{border:1px solid var(--ln);background:var(--sf);color:var(--tx);border-radius:999px;padding:5px 12px;font:inherit;cursor:pointer;user-select:none}
 #filtro label:has(input:checked){background:var(--pos);border-color:var(--pos);color:#fff}#filtro input{margin:0 6px 0 0}
 html{-webkit-text-size-adjust:100%%;text-size-adjust:100%%}.estreita{display:none}
@@ -341,12 +363,14 @@ svg text{font-size:11px}ul{padding-left:18px}li{margin-bottom:5px}.leg{font-size
 %s
 <p id="nenhum" class="aviso" hidden>Selecione pelo menos um horário.</p>
 </main><script>
-(function(){var cx=[].slice.call(document.querySelectorAll('#filtro input')),todas=cx.map(function(c){return c.value}).join('-');
-function aplicar(){var k=cx.filter(function(c){return c.checked}).map(function(c){return c.value}).join('-');
-[].forEach.call(document.querySelectorAll('section[data-h]'),function(s){s.hidden=s.getAttribute('data-h')!==k});
-document.getElementById('nenhum').hidden=!!k;history.replaceState(null,'',k&&k!==todas?'#h='+k:location.pathname+location.search)}
+(function(){var cx=[].slice.call(document.querySelectorAll('#filtro input[type=checkbox]')),rd=[].slice.call(document.querySelectorAll('#filtro input[type=radio]')),todas=cx.map(function(c){return c.value}).join('-');
+function aplicar(){var k=cx.filter(function(c){return c.checked}).map(function(c){return c.value}).join('-'),st=rd.filter(function(r){return r.checked})[0].value,p=[];
+[].forEach.call(document.querySelectorAll('section[data-h]'),function(s){s.hidden=s.getAttribute('data-h')!==k||s.getAttribute('data-s')!==st});
+document.getElementById('nenhum').hidden=!!k;if(k&&k!==todas)p.push('h='+k);if(st!=='Todos')p.push('s='+st);
+history.replaceState(null,'',p.length?'#'+p.join('&'):location.pathname+location.search)}
 var m=location.hash.match(/h=([0-9-]+)/);if(m){var q=m[1].split('-');cx.forEach(function(c){c.checked=q.indexOf(c.value)>=0})}
-cx.forEach(function(c){c.addEventListener('change',aplicar)});
+var ms=location.hash.match(/s=(Pivot|Virada)/);if(ms)rd.forEach(function(r){r.checked=r.value===ms[1]});
+cx.concat(rd).forEach(function(c){c.addEventListener('change',aplicar)});
 document.getElementById('todos').addEventListener('click',function(){cx.forEach(function(c){c.checked=true});aplicar()});aplicar()})();
 </script></body></html>''' % (marca, filtro, ''.join(blocos)), base[0], base[1], base[2], base[3]
 
