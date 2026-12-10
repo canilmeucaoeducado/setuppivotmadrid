@@ -6,7 +6,7 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '4'
+VERSAO = '5'
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
 MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez']
@@ -173,7 +173,21 @@ def leitura_hora(porh):
         li.append('<li>%s</li>' % t)
     return '<ul>%s</ul>' % ''.join(li)
 
-def montar(linhas, agora, marca):
+def filtrar(linhas, hs):
+    # mantem so as operacoes cujo sinal cai nas horas escolhidas
+    out = []
+    for d, mp, p, v, mv in linhas:
+        if p is not None and mp // 60 not in hs: p, mp = None, None
+        if v is not None and mv // 60 not in hs: v, mv = None, None
+        if p is not None or v is not None: out.append((d, mp, p, v, mv))
+    return out
+
+def combos():
+    from itertools import combinations
+    return [list(c) for k in range(len(HORAS), 0, -1) for c in combinations(HORAS, k)]
+
+def corpo(linhas, hs):
+    HORAS = hs
     ops = operacoes(linhas)
     setups = {k: [o for o in ops if k == 'Combinado' or o['s'] == k] for k in ('Pivot', 'Virada', 'Combinado')}
     st = {k: stats(v) for k, v in setups.items()}
@@ -270,8 +284,26 @@ def montar(linhas, agora, marca):
     if par: li.append('Pares: %d de %d positivos, líquido de %s pontos' % (pos, len(par), num(liq)))
     S.append('<h2>8. Conclusões gerais</h2><ul>%s</ul>' % ''.join('<li>%s</li>' % x for x in li))
     S.append('<p class="aviso">Limitações: grupos com menos de 30 operações são pequenos e podem mudar muito com poucos resultados novos. Este relatório descreve o passado e não justifica mudar a estratégia ou aumentar contratos. É preciso acumular mais operações, principalmente na Virada e nos horários com poucos casos.</p><p>Próximo estudo sugerido: estabilidade em blocos consecutivos de 20 operações.</p>')
-    S.append('<h2>Critérios</h2><ul><li>Pontos por contrato. Custo de 2,5 pontos por operação.</li><li>Ganho ou perda, medianas, G:P e Profit Factor usam pontos brutos. Drawdown e resultado líquido já descontam o custo.</li><li>Cada valor preenchido em Pivot ou Virada é uma operação. A Virada usa a data e a hora da própria linha, com o Pivot antes na curva.</li><li>As colunas "Entrou no close?" não são analisadas.</li></ul>')
+    S.append('<h2>Critérios</h2><ul><li>Filtro de horário: cada operação entra pela hora do candle de sinal. Um par Pivot + Virada só aparece quando as horas dos dois estão selecionadas.</li><li>Pontos por contrato. Custo de 2,5 pontos por operação.</li><li>Ganho ou perda, medianas, G:P e Profit Factor usam pontos brutos. Drawdown e resultado líquido já descontam o custo.</li><li>Cada valor preenchido em Pivot ou Virada é uma operação. A Virada usa a data e a hora da própria linha, com o Pivot antes na curva.</li><li>As colunas "Entrou no close?" não são analisadas.</li></ul>')
 
+    sub = '<p class="sub">WINFUT · setups Pivot e Virada · operações de %s a %s · pontos por contrato<br>Relatório gerado em %s (horário de Brasília)</p>' % (ini.strftime('%d/%m/%Y'), fim.strftime('%d/%m/%Y'), AGORA[0].strftime('%d/%m/%Y %H:%M'))
+    return sub + ''.join(S), st, horas, meses, par
+
+AGORA = [None]
+
+def montar(linhas, agora, marca):
+    AGORA[0] = agora
+    blocos, base = [], None
+    for hs in combos():
+        chave = '-'.join(map(str, hs))
+        lf = filtrar(linhas, hs)
+        if lf:
+            html_, st, horas, meses, par = corpo(lf, hs)
+        else:
+            html_ = '<p class="aviso">Nenhuma operação com sinal em %s.</p>' % ', '.join('%dh' % h for h in hs)
+        if base is None: base = (st, horas, meses, par)
+        blocos.append('<section data-h="%s"%s>%s</section>' % (chave, '' if hs == HORAS else ' hidden', html_))
+    filtro = '<div id="filtro"><span>Horário do sinal:</span>' + ''.join('<label><input type="checkbox" value="%d" checked>%dh</label>' % (h, h) for h in HORAS) + '<button type="button" id="todos">Todos</button></div>'
     return '''<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Setup Pivot Madrid 2026</title>
@@ -290,6 +322,10 @@ svg text{font-size:12px;text-anchor:middle;fill:var(--tx)}svg text.n,svg text.r{
 .l{fill:none;stroke-width:2}.l.s1{stroke:var(--pos)}.l.s2{stroke:var(--s2)}.l.s3{stroke:var(--s3)}.hit{fill:transparent}.hit:hover{fill:var(--t2);fill-opacity:.25}
 .leg span{margin-right:16px}.leg i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle}i.s1{background:var(--pos)}i.s2{background:var(--s2)}i.s3{background:var(--s3)}
 .aviso{border-left:3px solid var(--s2);padding-left:10px;color:var(--t2)}
+[hidden]{display:none!important}
+#filtro{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 0;margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#filtro span{color:var(--t2);margin-right:4px}#filtro label,#filtro button{border:1px solid var(--ln);background:var(--sf);color:var(--tx);border-radius:999px;padding:5px 12px;font:inherit;cursor:pointer;user-select:none}
+#filtro label:has(input:checked){background:var(--pos);border-color:var(--pos);color:#fff}#filtro input{margin:0 6px 0 0}
 html{-webkit-text-size-adjust:100%%;text-size-adjust:100%%}.estreita{display:none}
 @media(max-width:640px){
 .larga{display:none}.estreita{display:block}
@@ -301,9 +337,18 @@ svg text{font-size:11px}ul{padding-left:18px}li{margin-bottom:5px}.leg{font-size
 }
 </style></head><body><main>
 <h1>Setup Pivot Madrid 2026</h1>
-<p class="sub">WINFUT · setups Pivot e Virada · operações de %s a %s · pontos por contrato<br>Relatório gerado em %s (horário de Brasília)</p>
 %s
-</main></body></html>''' % (marca, ini.strftime('%d/%m/%Y'), fim.strftime('%d/%m/%Y'), agora.strftime('%d/%m/%Y %H:%M'), ''.join(S)), st, horas, meses, par
+%s
+<p id="nenhum" class="aviso" hidden>Selecione pelo menos um horário.</p>
+</main><script>
+(function(){var cx=[].slice.call(document.querySelectorAll('#filtro input')),todas=cx.map(function(c){return c.value}).join('-');
+function aplicar(){var k=cx.filter(function(c){return c.checked}).map(function(c){return c.value}).join('-');
+[].forEach.call(document.querySelectorAll('section[data-h]'),function(s){s.hidden=s.getAttribute('data-h')!==k});
+document.getElementById('nenhum').hidden=!!k;history.replaceState(null,'',k&&k!==todas?'#h='+k:location.pathname+location.search)}
+var m=location.hash.match(/h=([0-9-]+)/);if(m){var q=m[1].split('-');cx.forEach(function(c){c.checked=q.indexOf(c.value)>=0})}
+cx.forEach(function(c){c.addEventListener('change',aplicar)});
+document.getElementById('todos').addEventListener('click',function(){cx.forEach(function(c){c.checked=true});aplicar()});aplicar()})();
+</script></body></html>''' % (marca, filtro, ''.join(blocos)), base[0], base[1], base[2], base[3]
 
 def gerar():
     r, e = run_composio_tool('GOOGLESHEETS_BATCH_GET', {'spreadsheet_id': SHEET_ID, 'ranges': ['M1!A1:X5000'], 'valueRenderOption': 'UNFORMATTED_VALUE'})
