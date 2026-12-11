@@ -6,7 +6,7 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '6'
+VERSAO = '7'
 SETUPS = ['Todos', 'Pivot', 'Virada']
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
@@ -14,7 +14,8 @@ MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'
 
 def ler_linhas(values):
     head = [str(h).strip().lower() for h in values[0]]
-    idx = {'data': head.index('data'), 'hp': head.index('hora pivot'), 'pivot': head.index('pivot'), 'hv': head.index('hora virada'), 'virada': head.index('virada')}
+    col = lambda nome: next(i for i, h in enumerate(head) if h == nome or h.startswith(nome + ' ('))
+    idx = {'data': col('data'), 'hp': col('hora pivot'), 'pivot': col('pivot'), 'hv': col('hora virada'), 'virada': col('virada')}
     linhas, erros = [], []
     na = lambda x: '' if x in ('NA', 'na', None) else x
     for n, r in enumerate(values[1:], 2):
