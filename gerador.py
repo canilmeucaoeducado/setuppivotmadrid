@@ -6,7 +6,7 @@ from statistics import median
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'canilmeucaoeducado', 'setuppivotmadrid'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = '7'
+VERSAO = '8'
 SETUPS = ['Todos', 'Pivot', 'Virada']
 CUSTO = 2.5
 HORAS = [9, 10, 11, 12]
@@ -14,8 +14,12 @@ MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'
 
 def ler_linhas(values):
     head = [str(h).strip().lower() for h in values[0]]
-    col = lambda nome: next(i for i, h in enumerate(head) if h == nome or h.startswith(nome + ' ('))
-    idx = {'data': col('data'), 'hp': col('hora pivot'), 'pivot': col('pivot'), 'hv': col('hora virada'), 'virada': col('virada')}
+    def col(*nomes):
+        for nome in nomes:
+            for i, h in enumerate(head):
+                if h == nome or h.startswith(nome + ' ('): return i
+        raise ValueError('Coluna nao encontrada na aba M1: %s' % ' / '.join(nomes))
+    idx = {'data': col('data'), 'hp': col('hora pivot'), 'pivot': col('resultado pivot', 'pivot'), 'hv': col('hora virada'), 'virada': col('resultado virada', 'virada')}
     linhas, erros = [], []
     na = lambda x: '' if x in ('NA', 'na', None) else x
     for n, r in enumerate(values[1:], 2):
