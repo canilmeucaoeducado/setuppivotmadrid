@@ -12,7 +12,7 @@ URL = 'https://%s.github.io/%s/aluno/' % (OWNER, REPO)
 CAMINHO = 'aluno/index.html'
 SENHA_ID = '10lKLN-_oYZySWvJzRYbc_oxDxXhr1wCLZw2eVBxP_X4'
 ITER = 300000
-VERSAO = 'aluno-1'
+VERSAO = 'aluno-2'
 CUSTO = 2.5
 HORAS_VALIDAS = [9, 10, 11, 12]
 HORAS_PUBLICAS = [10, 11]
@@ -177,7 +177,7 @@ MODELO = '''<!doctype html>
 <p class="sub">{pdia}</p>
 <h2>Todas as operações</h2>
 <p class="sub">Da mais recente para a mais antiga. Ganhos e perdas, sem exceção. Hora = horário do candle de sinal (1 minuto). Resultado bruto em pontos.</p>
-<div class="lista"><table><thead><tr><th>Data</th><th>Hora</th><th>Nº no dia</th><th>Resultado (pontos)</th></tr></thead><tbody>{lista}</tbody></table></div>
+<div class="lista"><table><thead><tr><th>Data</th><th>Hora</th><th>Trades no dia</th><th>Resultado (pontos)</th></tr></thead><tbody>{lista}</tbody></table></div>
 <h2>Como ler</h2>
 <ul><li>Resultado em pontos por contrato. No mini índice, cada ponto vale R$ 0,20 por contrato.</li><li>O resultado líquido, a curva e a tabela mensal descontam 2,5 pontos de custo por operação. A lista mostra o resultado bruto de cada operação.</li><li>Taxa de acerto, fator de lucro e relação ganho/perda usam o resultado líquido de cada operação.</li><li>Drawdown máximo: a maior perda acumulada do pico ao fundo, {dd}.</li></ul>
 <p class="aviso">Conteúdo exclusivo de alunos. Não compartilhe este link nem a senha.</p>
@@ -211,7 +211,7 @@ def montar(ops, agora, marca):
     for o in ops:
         vistos[o['d']] = vistos.get(o['d'], 0) + 1
         ordem.append(vistos[o['d']])
-    lista = ''.join('<tr><td>%s</td><td>%s</td><td>%dª de %d</td><td class="%s">%s</td></tr>' % (o['d'].strftime('%d/%m/%Y'), hora(o), k, tot[o['d']], classe(o['b']), sinal(o['b']))
+    lista = ''.join('<tr><td>%s</td><td>%s</td><td>%d/%d</td><td class="%s">%s</td></tr>' % (o['d'].strftime('%d/%m/%Y'), hora(o), k, tot[o['d']], classe(o['b']), sinal(o['b']))
                     for o, k in reversed(list(zip(ops, ordem))))
     tdia = ''
     for k in sorted(set(ordem)):
