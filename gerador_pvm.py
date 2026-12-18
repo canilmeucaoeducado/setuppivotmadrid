@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 SHEET_ID = '1IiGHqG1OQxRJ6QdeVMizlREC8LoGUOyL1UQ1XB1vsvQ'
 OWNER, REPO = 'diegolimatrader', 'pvm'
 URL = 'https://%s.github.io/%s/' % (OWNER, REPO)
-VERSAO = 'pvm-2'
+VERSAO = 'pvm-3'
 CUSTO = 2.5
 HORAS_VALIDAS = [9, 10, 11, 12]
 HORAS_PUBLICAS = [10, 11]
@@ -62,7 +62,7 @@ def num(x, casas=None):
 
 def sinal(x): return ('+' if x > 0 else '') + num(x)
 def hora(o): return '%02d:%02d' % (o['m'] // 60, o['m'] % 60)
-def quando(o): return '%s %s' % (o['d'].strftime('%d/%m/%Y'), hora(o))
+def quando(o): return o['d'].strftime('%d/%m/%Y')  # sem hora: protege o setup (pvm-3)
 def mes(d): return '%s/%02d' % (MESES[d.month - 1], d.year % 100)
 def classe(x): return 'g' if x > 0 else ('p' if x < 0 else '')
 
@@ -168,8 +168,8 @@ MODELO = '''<!doctype html>
 <h2>Resultado por mês</h2>{barras}
 <table><thead><tr><th>Mês</th><th>Operações</th><th>Líquido (pontos)</th></tr></thead><tbody>{tmes}</tbody></table>
 <h2>Todas as operações</h2>
-<p class="sub">Da mais recente para a mais antiga. Ganhos e perdas, sem exceção. Hora do candle de sinal; resultado bruto em pontos.</p>
-<div class="lista"><table><thead><tr><th>Data</th><th>Hora</th><th>Resultado (pontos)</th></tr></thead><tbody>{lista}</tbody></table></div>
+<p class="sub">Da mais recente para a mais antiga. Ganhos e perdas, sem exceção. Resultado bruto em pontos.</p>
+<div class="lista"><table><thead><tr><th>Data</th><th>Resultado (pontos)</th></tr></thead><tbody>{lista}</tbody></table></div>
 <h2>Como ler</h2>
 <ul><li>Resultado em pontos por contrato. No mini índice, cada ponto vale R$ 0,20 por contrato.</li><li>O resultado líquido, a curva e a tabela mensal descontam 2,5 pontos de custo por operação. A lista mostra o resultado bruto de cada operação.</li><li>Taxa de acerto, fator de lucro e relação ganho/perda usam o resultado líquido de cada operação.</li><li>Drawdown máximo: a maior perda acumulada do pico ao fundo, {dd}.</li></ul>
 <p class="aviso">Este não é um grupo de call nem recomendação de investimento. Resultado passado não garante resultado futuro.</p>
@@ -195,7 +195,7 @@ def montar(ops, agora, marca):
     itens = [(mes(date(y, m, 1)), v, n) for (y, m), (n, v) in sorted(pm.items())]
     tmes = ''.join('<tr><td>%s</td><td>%d</td><td class="%s">%s</td></tr>' % (r, n, classe(v), sinal(v)) for r, v, n in itens)
     tmes += '<tr><td><b>Total</b></td><td><b>%d</b></td><td><b>%s</b></td></tr>' % (s['n'], sinal(s['liq']))
-    lista = ''.join('<tr><td>%s</td><td>%s</td><td class="%s">%s</td></tr>' % (o['d'].strftime('%d/%m/%Y'), hora(o), classe(o['b']), sinal(o['b'])) for o in reversed(ops))
+    lista = ''.join('<tr><td>%s</td><td class="%s">%s</td></tr>' % (o['d'].strftime('%d/%m/%Y'), classe(o['b']), sinal(o['b'])) for o in reversed(ops))
     dd = 'de %s a %s' % (s['dd_de'], s['dd_ate']) if s['dd_ate'] else 'sem queda no período'
     pagina = MODELO.format(marca=marca, css=CSS, ini=ops[0]['d'].strftime('%d/%m/%Y'), fim=ops[-1]['d'].strftime('%d/%m/%Y'),
                            agora=agora.strftime('%d/%m/%Y %H:%M'), cards=cards, curva=curva_svg(ops, False) + curva_svg(ops, True),
@@ -210,6 +210,9 @@ def gerar():
     ops = ler_ops(r['data']['valueRanges'][0]['values'])
     marca = hashlib.sha256((VERSAO + repr([(o['d'], o['m'], o['b']) for o in ops])).encode()).hexdigest()[:16]
     pagina, s = montar(ops, datetime.now(timezone(timedelta(hours=-3))), marca)
+    horas = re.findall(r'\b\d{1,2}:\d{2}\b', re.sub(r'Atualizado em \d\d/\d\d/\d{4} \d\d:\d\d', '', pagina))
+    if horas:
+        raise RuntimeError('Pagina publica mostra horario de operacao: %s' % horas[:5])
     vaz = [w for w in PROIBIDAS if w in pagina.lower()]
     if vaz:
         raise RuntimeError('Pagina publica contem palavra proibida: %s' % vaz)
